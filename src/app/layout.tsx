@@ -23,7 +23,7 @@ const fontMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ElitaleRestro",
+  title: "DineSync",
   description:
     "Run your restaurant's orders, inventory, and billing in one place.",
 };

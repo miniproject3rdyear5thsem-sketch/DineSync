@@ -165,7 +165,7 @@ export const requestMobileOtp = async (
 
   await sendSms(
     phone,
-    `Your ElitaleRestro verification code is ${code}. It expires in 5 minutes.`,
+    `Your DineSync verification code is ${code}. It expires in 5 minutes.`,
   );
 
   return {
