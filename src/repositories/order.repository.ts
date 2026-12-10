@@ -46,6 +46,8 @@ export interface CreateOrderData {
   orderType: "DINE_IN" | "TAKEAWAY" | "DELIVERY";
   tableLabel: string | null;
   tableId: string | null;
+  reservationId?: string | null;
+  isDineSyncPreOrder?: boolean;
   customerName: string | null;
   customerPhone: string | null;
   customerAddress: string | null;
@@ -95,6 +97,8 @@ export const createOrder = (
       orderType: data.orderType,
       tableLabel: data.tableLabel,
       ...(data.tableId ? { table: { connect: { id: data.tableId } } } : {}),
+      ...(data.reservationId ? { reservation: { connect: { id: data.reservationId } } } : {}),
+      isDineSyncPreOrder: data.isDineSyncPreOrder ?? false,
       customerName: data.customerName,
       customerPhone: data.customerPhone,
       customerAddress: data.customerAddress,
@@ -157,6 +161,18 @@ export const findOrdersForGuest = (
     include: ORDER_INCLUDE,
     orderBy: { createdAt: "desc" },
     take: limit,
+  });
+
+
+export const findReservationForPreOrder = (id: string) =>
+  prisma.reservation.findUnique({
+    where: { id },
+    select: {
+      id: true, restaurantId: true, tableId: true, customerName: true,
+      customerPhone: true, status: true, startAt: true,
+      table: { select: { label: true } },
+      order: { select: { id: true } },
+    },
   });
 
 export const maxOrderNumber = async (restaurantId: string): Promise<number> => {

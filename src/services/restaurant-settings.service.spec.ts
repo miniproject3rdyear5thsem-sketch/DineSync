@@ -87,6 +87,7 @@ const makeRestaurant = (overrides: Partial<Restaurant> = {}): Restaurant => ({
   defaultOrderType: "TAKEAWAY",
   businessHours: null,
   selfOrderEnabled: false,
+  reservationDurationMinutes: 90,
   invoiceFooterNote: null,
   isActive: true,
   onboardedAt: new Date(),
