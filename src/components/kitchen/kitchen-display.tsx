@@ -74,10 +74,16 @@ function TicketCard({
         <div className="min-w-0">
           <p className="truncate text-lg font-bold">{ticketTitle(ticket)}</p>
           {ticket.firstFiredAt ? (
-            <p className="text-muted-foreground text-sm">
-              {elapsedLabel(ticket.firstFiredAt, now)}
-            </p>
-          ) : null}
+  <>
+    <p className="text-muted-foreground text-sm">
+      {elapsedLabel(ticket.firstFiredAt, now)}
+    </p>
+
+    <p className="text-sm font-semibold text-indigo-700">
+      ML estimated preparation: ~{ticket.estimatedPrepMinutes} min
+    </p>
+  </>
+) : null}
         </div>
         <span
           className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ring-1 ${STATUS_STYLE[ticket.status]}`}
