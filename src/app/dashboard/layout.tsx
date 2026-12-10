@@ -1,23 +1,15 @@
-import { AppSidebar } from "@/components/app-sidebar"
-import { SiteHeader } from "@/components/site-header"
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
-import { requireUserId } from "@/lib/auth-helpers"
-import { getManagerContextOrNull } from "@/lib/manager-auth"
-import { getSelfOrderShareInfo } from "@/services/restaurant-settings.service"
-import { getManagerById } from "@/services/user.service"
+import { AppSidebar } from "@/components/app-sidebar";
+import { SiteHeader } from "@/components/site-header";
+import {
+  SidebarInset,
+  SidebarProvider,
+} from "@/components/ui/sidebar";
 
-export default async function DashboardLayout({
+export default function DashboardLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: React.ReactNode;
 }) {
-  const userId = await requireUserId()
-  const [user, ctx] = await Promise.all([
-    getManagerById(userId),
-    getManagerContextOrNull(),
-  ])
-  const share = ctx ? await getSelfOrderShareInfo(ctx.restaurantId) : null
-
   return (
     <SidebarProvider
       style={
@@ -30,14 +22,15 @@ export default async function DashboardLayout({
       <AppSidebar
         variant="inset"
         user={{
-          name: user?.name ?? "Manager",
-          contact: user?.phone ?? user?.email ?? "",
+          name: "DineSync Demo",
+          contact: "Demonstration Account",
         }}
       />
+
       <SidebarInset>
-        <SiteHeader staffLoginUsername={share?.username ?? null} />
+        <SiteHeader />
         {children}
       </SidebarInset>
     </SidebarProvider>
-  )
+  );
 }

@@ -7,7 +7,11 @@ import {
 } from "@/lib/mobile-session";
 
 /** Routes reachable without an authenticated session (login + admin preview + public guest ordering). */
-const PUBLIC_ROUTES = ["/login", "/admin", "/order"];
+const PUBLIC_ROUTES = [
+  "/login",
+  "/admin",
+  "/order",
+];
 
 /** Auth pages a signed-in user should be redirected away from. */
 const AUTH_ROUTES = ["/login"];
@@ -103,21 +107,29 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     return handleStaffArea(request);
   }
 
-  const authenticated = hasSession(request);
+ const authenticated = hasSession(request);
 
-  // Keep signed-in managers out of the auth pages.
-  if (authenticated && matchesRoute(pathname, AUTH_ROUTES)) {
-    return NextResponse.redirect(new URL("/dashboard", request.nextUrl));
-  }
+// Send the homepage and old login URL directly to the demo dashboard.
+if (pathname === "/" || matchesRoute(pathname, AUTH_ROUTES)) {
+  return NextResponse.redirect(
+    new URL("/dashboard", request.nextUrl)
+  );
+}
 
-  // Non-public routes require a session — default redirect to /login.
-  if (!authenticated && !matchesRoute(pathname, PUBLIC_ROUTES)) {
-    const loginUrl = new URL("/login", request.nextUrl);
-    loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
-  }
+// Allow only the exact demo dashboard without manager authentication.
+// All other manager routes remain protected.
+if (
+  !authenticated &&
+  pathname !== "/dashboard" &&
+  !matchesRoute(pathname, PUBLIC_ROUTES)
+) {
+  const loginUrl = new URL("/login", request.nextUrl);
+  loginUrl.searchParams.set("callbackUrl", pathname);
 
-  return NextResponse.next();
+  return NextResponse.redirect(loginUrl);
+}
+
+return NextResponse.next();
 }
 
 // Run on pages + mobile API. Other `/api/*` routes are excluded from proxy.
