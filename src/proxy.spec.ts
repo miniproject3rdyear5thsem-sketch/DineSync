@@ -62,9 +62,23 @@ describe("proxy — mobile API bearer gate", () => {
     expect(res.status).toBe(200);
   });
 
-  it("still redirects unauthenticated page requests to /login", async () => {
-    const res = await proxy(makeReq("/dashboard"));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login");
-  });
+  it("allows unauthenticated access to the demo dashboard", async () => {
+  const res = await proxy(makeReq("/dashboard"));
+
+  expect(res.status).toBe(200);
+  expect(res.headers.get("location")).toBeNull();
+});
+
+it("redirects unauthenticated manager subroutes to /login", async () => {
+  const res = await proxy(makeReq("/dashboard/orders"));
+
+  expect(res.status).toBe(307);
+
+  const location = new URL(res.headers.get("location")!);
+
+  expect(location.pathname).toBe("/login");
+  expect(location.searchParams.get("callbackUrl")).toBe(
+    "/dashboard/orders",
+  );
+});
 });

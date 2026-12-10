@@ -174,7 +174,7 @@ describe("persistArrivalReading", () => {
     expect(second).toMatchObject({
       previousState: "NEAR_RESTAURANT",
       currentState: "ARRIVED",
-      consecutiveArrivalReadings: 2,
+      consecutiveArrivalReadings: 0,
       arrivalConfirmed: true,
       arrivedAt: timestamp(11),
     });
@@ -182,6 +182,7 @@ describe("persistArrivalReading", () => {
     expect(mockedUpdate).toHaveBeenLastCalledWith(
       expect.objectContaining({
         arrivalState: "ARRIVED",
+        consecutiveArrivalReadings: 0,
         arrivalConfirmed: true,
         receivedAt: timestamp(11),
       }),
