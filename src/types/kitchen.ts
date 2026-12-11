@@ -23,6 +23,7 @@ export interface KitchenTicketBatch {
 }
 
 export interface KitchenTicketDTO {
+  readonly estimatedPrepMinutes: number;
   readonly orderId: string;
   readonly orderNumber: number;
   readonly orderType: OrderType;

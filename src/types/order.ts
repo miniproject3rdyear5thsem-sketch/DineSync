@@ -1,3 +1,4 @@
+
 export type OrderType = "DINE_IN" | "TAKEAWAY" | "DELIVERY";
 export type OrderStatus = "OPEN" | "COMPLETED" | "VOID";
 export type OrderLineState =
@@ -90,6 +91,8 @@ export interface GuestOrderSummaryDTO {
   readonly tableLabel: string | null;
   readonly status: OrderStatus;
   readonly kitchenStatus: GuestOrderKitchenStatus | null;
+  /** Current kitchen model estimate in minutes; null when no active ticket exists. */
+  readonly estimatedPrepMinutes: number | null;
   readonly itemCount: number;
   readonly total: number;
   readonly lines: readonly GuestOrderSummaryLineDTO[];

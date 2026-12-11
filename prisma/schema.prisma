@@ -104,8 +104,8 @@ model User {
   pinFailedAttempts Int       @default(0)
   pinLockedUntil    DateTime?
 
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   ownedRestaurants Restaurant[] @relation("RestaurantOwner")
 
@@ -126,15 +126,15 @@ enum RestaurantFormat {
 }
 
 model Restaurant {
-  id          String    @id @default(cuid())
-  name        String
-  slug        String    @unique
-  username    String?   @unique
-  email       String?
-  phone       String?
-  city        String?
-  country     String    @default("IN")
-  timezone    String?
+  id       String  @id @default(cuid())
+  name     String
+  slug     String  @unique
+  username String? @unique
+  email    String?
+  phone    String?
+  city     String?
+  country  String  @default("IN")
+  timezone String?
 
   // GST / tax profile (opt-in; drives the correct default tax at billing time)
   gstRegistrationType GstRegistrationType @default(UNREGISTERED)
@@ -161,19 +161,22 @@ model Restaurant {
   facebookUrl      String?
   googleUrl        String?
   restaurantFormat RestaurantFormat?
-  cuisines         String[]           @default([])
+  cuisines         String[]          @default([])
   seatingCapacity  Int?
   fssaiLicense     String?
   fssaiExpiry      DateTime?
   panNumber        String?
-  serviceDineIn    Boolean            @default(true)
-  serviceTakeaway  Boolean            @default(true)
-  serviceDelivery  Boolean            @default(false)
-  defaultOrderType OrderType          @default(TAKEAWAY)
+  serviceDineIn    Boolean           @default(true)
+  serviceTakeaway  Boolean           @default(true)
+  serviceDelivery  Boolean           @default(false)
+  defaultOrderType OrderType         @default(TAKEAWAY)
   businessHours    Json?
 
   // Public guest self-ordering (`/order/[username]`); off until the owner opts in.
-  selfOrderEnabled Boolean            @default(false)
+  selfOrderEnabled Boolean @default(false)
+
+  // DineSync reservation policy; stored per outlet so operators can tune it.
+  reservationDurationMinutes Int @default(90)
 
   // Custom note printed at the foot of the invoice/bill (owner-editable).
   invoiceFooterNote String?
@@ -192,6 +195,7 @@ model Restaurant {
   modifierGroups ModifierGroup[]
   orders         Order[]
   tables         DiningTable[]
+  reservations   Reservation[]
   images         RestaurantImage[]
   videos         RestaurantVideo[]
   stockItems     StockItem[]
@@ -403,40 +407,91 @@ model MenuItemModifierGroup {
 /// A physical dining table the floor seats guests at. Owned by a Restaurant.
 /// Soft-deleted (never hard-removed) so historical orders keep their link.
 model DiningTable {
-  id           String     @id @default(cuid())
+  id           String    @id @default(cuid())
   restaurantId String
   label        String
   seats        Int?
   section      String?
-  sortOrder    Int        @default(0)
-  isActive     Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  sortOrder    Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
 
-  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
-  orders     Order[]
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  orders       Order[]
+  reservations Reservation[]
 
   @@unique([restaurantId, label])
   @@index([restaurantId])
 }
 
+enum ReservationStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum ReservationArrivalState {
+  NOT_ARRIVED
+  APPROACHING
+  NEAR_RESTAURANT
+  ARRIVED
+}
+
+/// A guest booking for a restaurant table. Contact data is limited to name and
+/// verified phone; no continuous customer location is stored here.
+model Reservation {
+  id                         String                  @id @default(cuid())
+  restaurantId               String
+  tableId                    String?
+  customerName               String
+  customerPhone              String
+  partySize                  Int
+  startAt                    DateTime
+  endAt                      DateTime
+  durationMinutes            Int
+  status                     ReservationStatus       @default(CONFIRMED)
+  note                       String?
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
+  cancelledAt                DateTime?
+  //// DineSync Module 1C: customer arrival tracking.
+  arrivalState               ReservationArrivalState @default(NOT_ARRIVED)
+  consecutiveArrivalReadings Int                     @default(0)
+  lastLocationTimestamp      DateTime?
+  lastLocationReceivedAt     DateTime?
+  arrivedAt                  DateTime?
+
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id])
+  table      DiningTable? @relation(fields: [tableId], references: [id])
+  order      Order?
+
+  @@index([restaurantId, startAt, endAt])
+  @@index([tableId, startAt, endAt])
+  @@index([restaurantId, customerPhone, startAt])
+}
+
 /// A customer order (takeaway / dine-in tab / manual delivery). Stays OPEN and
 /// mutable until settled; lines snapshot price + tax so old bills never change.
 model Order {
-  id              String       @id @default(cuid())
-  restaurantId    String
-  orderNumber     Int
-  invoiceNumber   Int?
-  idempotencyKey  String       @unique
-  orderType       OrderType    @default(TAKEAWAY)
-  status          OrderStatus  @default(OPEN)
-  tableLabel      String?
-  tableId         String?
-  customerName    String?
-  customerPhone   String?
-  customerAddress String?
-  note            String?
+  id                    String      @id @default(cuid())
+  restaurantId          String
+  orderNumber           Int
+  invoiceNumber         Int?
+  idempotencyKey        String      @unique
+  orderType             OrderType   @default(TAKEAWAY)
+  status                OrderStatus @default(OPEN)
+  tableLabel            String?
+  tableId               String?
+  reservationId         String?     @unique
+  isDineSyncPreOrder    Boolean     @default(false)
+  preparationReleasedAt DateTime?
+  customerName          String?
+  customerPhone         String?
+  customerAddress       String?
+  note                  String?
 
   subtotal       Decimal      @default(0) @db.Decimal(10, 2)
   taxTotal       Decimal      @default(0) @db.Decimal(10, 2)
@@ -450,17 +505,18 @@ model Order {
 
   placedById      String?
   placedByStaffId String?
-  voidedById String?
-  voidReason String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  settledAt  DateTime?
-  deletedAt  DateTime?
+  voidedById      String?
+  voidReason      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  settledAt       DateTime?
+  deletedAt       DateTime?
 
-  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
-  table      DiningTable? @relation(fields: [tableId], references: [id])
-  items      OrderItem[]
-  payments   Payment[]
+  restaurant  Restaurant   @relation(fields: [restaurantId], references: [id])
+  table       DiningTable? @relation(fields: [tableId], references: [id])
+  reservation Reservation? @relation(fields: [reservationId], references: [id])
+  items       OrderItem[]
+  payments    Payment[]
 
   @@unique([restaurantId, orderNumber])
   @@index([restaurantId, status])
@@ -675,12 +731,12 @@ model Staff {
 /// server upserts by the unique triple.
 model PushToken {
   id            String   @id @default(cuid())
-  subjectKind   String   // "manager" | "staff"
-  subjectId     String   // User.id or Staff.id (application-managed FK; polymorphic)
+  subjectKind   String // "manager" | "staff"
+  subjectId     String // User.id or Staff.id (application-managed FK; polymorphic)
   restaurantId  String?
   deviceId      String
   expoPushToken String
-  platform      String   // "ios" | "android"
+  platform      String // "ios" | "android"
   appVersion    String
   locale        String
   createdAt     DateTime @default(now())

@@ -33,3 +33,10 @@ export const countRecentChallenges = (
   since: Date,
 ): Promise<number> =>
   prisma.otpChallenge.count({ where: { phone, createdAt: { gt: since } } });
+
+  export const deleteOtpChallenge = (id: string): Promise<OtpChallenge> =>
+  prisma.otpChallenge.delete({
+    where: { id },
+  });
+
+  

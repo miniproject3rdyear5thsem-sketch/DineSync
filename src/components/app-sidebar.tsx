@@ -1,3 +1,4 @@
+
 "use client"
 
 import * as React from "react"
@@ -25,6 +26,8 @@ import {
   UsersIcon,
   Settings2Icon,
   CircleHelpIcon,
+  BrainCircuitIcon,
+  CalendarDaysIcon,
 } from "lucide-react"
 
 const navMain = [
@@ -32,6 +35,8 @@ const navMain = [
   { title: "POS", url: "/dashboard/pos", icon: <CalculatorIcon /> },
   { title: "Orders", url: "/dashboard/orders", icon: <ReceiptTextIcon /> },
   { title: "Menu", url: "/dashboard/menu", icon: <BookOpenIcon /> },
+  { title: "Customer Reservations", url: "/reserve/dinesync-dev", icon: <CalendarDaysIcon /> },
+  { title: "Kitchen ML Demo", url: "/dashboard/kitchen-demo", icon: <BrainCircuitIcon /> },
   { title: "Tables", url: "/dashboard/tables", icon: <ArmchairIcon /> },
   { title: "Inventory", url: "/dashboard/inventory", icon: <BoxesIcon /> },
   { title: "Staff", url: "/dashboard/staff", icon: <UsersIcon /> },
@@ -41,6 +46,7 @@ const navSecondary = [
   { title: "Settings", url: "/dashboard/settings", icon: <Settings2Icon /> },
   { title: "Get Help", url: "#", icon: <CircleHelpIcon /> },
 ]
+
 export function AppSidebar({
   user,
   ...props
