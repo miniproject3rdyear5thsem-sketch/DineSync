@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { MenuDTO } from "@/types/menu";
 
@@ -32,8 +31,14 @@ type ArrivalPrediction = {
   routingEtaMinutes: number;
   predictedTravelTimeMinutes: number;
   estimatedArrivalAt: string;
+  accuracyMeters: number;
+  confidence: "NORMAL" | "LOW";
   predictedAt: string;
 };
+
+const TRACKING_INTERVAL_MS = 30_000;
+const MAX_PREDICTION_GPS_ACCURACY_METERS = 1000;
+const MAX_ARRIVAL_GPS_ACCURACY_METERS = 100;
 
 function localDateValue() {
   const date = new Date();
@@ -41,6 +46,21 @@ function localDateValue() {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+async function getApiError(response: Response) {
+  const result: unknown = await response.json().catch(() => null);
+
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "error" in result &&
+    typeof result.error === "string"
+  ) {
+    return result.error;
+  }
+
+  return `Request failed (${response.status}).`;
 }
 
 export function CustomerReservationPage({
@@ -65,6 +85,11 @@ export function CustomerReservationPage({
   const [arrivalPrediction, setArrivalPrediction] =
     useState<ArrivalPrediction | null>(null);
   const [arrivalLoading, setArrivalLoading] = useState(false);
+  const [isTracking, setIsTracking] = useState(false);
+
+  const watchIdRef = useRef<number | null>(null);
+  const lastSentAtRef = useRef(0);
+  const isSendingRef = useRef(false);
 
   const phoneValid = phoneSchema.safeParse(phone).success;
   const codeValid = /^\d{6}$/.test(code);
@@ -139,92 +164,170 @@ export function CustomerReservationPage({
     });
   }
 
-  async function checkMyArrival() {
+  function stopTracking() {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+
+    watchIdRef.current = null;
+    isSendingRef.current = false;
+    setIsTracking(false);
+    setArrivalLoading(false);
+  }
+
+  async function predictFromPosition(position: GeolocationPosition) {
+    const accuracyMeters = position.coords.accuracy;
+
+    if (accuracyMeters > MAX_PREDICTION_GPS_ACCURACY_METERS) {
+      toast.error(
+        "GPS accuracy is too low for a reliable arrival prediction. Move to an open area and try again.",
+      );
+      return;
+    }
+
+    const locationPayload = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracyMeters,
+      timestamp: new Date(position.timestamp).toISOString(),
+    };
+
+    // Calculate the route and arrival prediction first. This endpoint accepts
+    // lower-confidence readings but never changes proximity or kitchen state.
+    const predictionResponse = await fetch(
+      "/api/reservations/arrival/prediction",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(locationPayload),
+      },
+    );
+
+    if (!predictionResponse.ok) {
+      throw new Error(await getApiError(predictionResponse));
+    }
+
+    const result: unknown = await predictionResponse.json();
+
+    setArrivalPrediction(result as ArrivalPrediction);
+
+    // Only high-accuracy GPS readings may update arrival/proximity state.
+    if (accuracyMeters > MAX_ARRIVAL_GPS_ACCURACY_METERS) {
+      toast.info(
+        "Approximate arrival prediction updated. GPS accuracy is too low to update your restaurant proximity status.",
+      );
+      return;
+    }
+
+    const arrivalResponse = await fetch("/api/reservations/arrival", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(locationPayload),
+    });
+
+    if (!arrivalResponse.ok) {
+      toast.error(
+        `Arrival prediction updated, but proximity status was not updated: ${await getApiError(arrivalResponse)}`,
+      );
+    }
+  }
+
+  function handleGpsError(error: GeolocationPositionError) {
+    stopTracking();
+
+    if (error.code === 1) {
+      toast.error("Please allow location access in your browser.");
+    } else if (error.code === 2) {
+      toast.error("Your current location is unavailable.");
+    } else if (error.code === 3) {
+      toast.error("GPS request timed out. Please try again.");
+    } else {
+      toast.error("Unable to obtain your location.");
+    }
+  }
+
+  function startTracking() {
     if (!navigator.geolocation) {
       toast.error("GPS is not supported by this browser.");
       return;
     }
 
+    if (!window.isSecureContext) {
+      toast.error("GPS tracking requires HTTPS or localhost.");
+      return;
+    }
+
+    if (watchIdRef.current !== null) {
+      return;
+    }
+
+    lastSentAtRef.current = 0;
+    isSendingRef.current = false;
+    setIsTracking(true);
     setArrivalLoading(true);
 
-    try {
-      const position = await new Promise<GeolocationPosition>(
-        (resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 15000,
-            maximumAge: 0,
-          });
-        },
-      );
+    const watchId = navigator.geolocation.watchPosition(
+      async (position) => {
+        const now = Date.now();
 
-      if (position.coords.accuracy > 100) {
-        toast.error(
-          "GPS accuracy is too low. Please try again in an open area.",
-        );
-        return;
-      }
-
-      const response = await fetch(
-        "/api/reservations/arrival/prediction",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracyMeters: position.coords.accuracy,
-            timestamp: new Date(position.timestamp).toISOString(),
-          }),
-        },
-      );
-
-      const result: unknown = await response.json();
-
-      if (!response.ok) {
-        const errorMessage =
-          typeof result === "object" &&
-          result !== null &&
-          "error" in result &&
-          typeof result.error === "string"
-            ? result.error
-            : "Unable to predict your arrival.";
-
-        throw new Error(errorMessage);
-      }
-
-      setArrivalPrediction(result as ArrivalPrediction);
-      toast.success("Your arrival prediction is ready.");
-    } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error
-      ) {
-        const gpsError = error as GeolocationPositionError;
-
-        if (gpsError.code === 1) {
-          toast.error("Please allow location access in your browser.");
-        } else if (gpsError.code === 2) {
-          toast.error("Your current location is unavailable.");
-        } else if (gpsError.code === 3) {
-          toast.error("GPS request timed out. Please try again.");
-        } else {
-          toast.error("Unable to obtain your location.");
+        if (isSendingRef.current) {
+          return;
         }
-      } else {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Something went wrong while checking your arrival.",
-        );
-      }
-    } finally {
-      setArrivalLoading(false);
-    }
+
+        if (now - lastSentAtRef.current < TRACKING_INTERVAL_MS) {
+          return;
+        }
+
+        isSendingRef.current = true;
+        lastSentAtRef.current = now;
+        setArrivalLoading(true);
+
+        try {
+          await predictFromPosition(position);
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Unable to update your arrival prediction.",
+          );
+        } finally {
+          isSendingRef.current = false;
+          setArrivalLoading(false);
+        }
+      },
+      handleGpsError,
+      {
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 5000,
+      },
+    );
+
+    watchIdRef.current = watchId;
+    toast.success("Live GPS tracking started.");
   }
+
+  function toggleTracking() {
+    if (isTracking) {
+      stopTracking();
+      toast.info("GPS tracking stopped.");
+      return;
+    }
+
+    startTracking();
+  }
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
+  }, []);
 
   if (booking) {
     return (
@@ -280,38 +383,55 @@ export function CustomerReservationPage({
 
           <div className="mt-6 space-y-4">
             <div>
-              <h2 className="text-lg font-semibold">
-                Track Your Arrival
-              </h2>
+              <h2 className="text-lg font-semibold">Track Your Arrival</h2>
               <p className="text-muted-foreground mt-1 text-sm">
-                Allow GPS access to calculate your distance, traffic
-                conditions and estimated arrival time.
+                Start GPS tracking to keep your road distance, traffic
+                conditions and estimated arrival time updated.
               </p>
             </div>
 
             <Button
               type="button"
               className="w-full"
-              onClick={checkMyArrival}
-              disabled={arrivalLoading}
+              onClick={toggleTracking}
+              disabled={arrivalLoading && !isTracking}
             >
-              {arrivalLoading
-                ? "Checking your location..."
-                : arrivalPrediction
-                  ? "Refresh Arrival Prediction"
-                  : "Check My Arrival"}
+              {isTracking ? "Stop GPS Tracking" : "Start Live GPS Tracking"}
             </Button>
+
+            {isTracking && (
+              <div className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+                <span className="size-2 animate-pulse rounded-full bg-emerald-600" />
+                Live location tracking is active.
+              </div>
+            )}
+
+            {arrivalLoading && (
+              <p className="text-muted-foreground text-center text-xs">
+                Updating your arrival prediction...
+              </p>
+            )}
 
             {arrivalPrediction && (
               <div className="space-y-3 rounded-xl border bg-background p-4">
-                <h3 className="font-semibold">
-                  Your Arrival Prediction
-                </h3>
+                <h3 className="font-semibold">Your Arrival Prediction</h3>
 
                 <div className="flex justify-between gap-3 text-sm">
-                  <span className="text-muted-foreground">
-                    Road distance
+                  <span className="text-muted-foreground">GPS accuracy</span>
+                  <span className="font-medium">
+                    {Math.round(arrivalPrediction.accuracyMeters)} m
                   </span>
+                </div>
+
+                {arrivalPrediction.confidence === "LOW" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+                    Approximate prediction: GPS accuracy is low. Your
+                    restaurant proximity status has not been updated.
+                  </p>
+                )}
+
+                <div className="flex justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">Road distance</span>
                   <span className="font-medium">
                     {arrivalPrediction.roadDistanceKm.toFixed(2)} km
                   </span>
@@ -322,14 +442,13 @@ export function CustomerReservationPage({
                     Estimated travel time
                   </span>
                   <span className="font-medium">
-                    {arrivalPrediction.predictedTravelTimeMinutes.toFixed(1)} min
+                    {arrivalPrediction.predictedTravelTimeMinutes.toFixed(1)}{" "}
+                    min
                   </span>
                 </div>
 
                 <div className="flex justify-between gap-3 text-sm">
-                  <span className="text-muted-foreground">
-                    Traffic level
-                  </span>
+                  <span className="text-muted-foreground">Traffic level</span>
                   <span className="font-medium capitalize">
                     {arrivalPrediction.trafficLevel}
                   </span>
@@ -349,16 +468,30 @@ export function CustomerReservationPage({
                   </span>
                 </div>
 
-                <p className="text-muted-foreground border-t pt-3 text-xs">
-                  Prediction calculated using your current GPS location
-                  and route information.
+                <div className="border-t pt-3">
+                  <p className="text-muted-foreground text-xs">
+                    Last prediction update:{" "}
+                    {new Date(arrivalPrediction.predictedAt).toLocaleTimeString(
+                      [],
+                      {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      },
+                    )}
+                  </p>
+                </div>
+
+                <p className="text-muted-foreground text-xs">
+                  Predictions use your GPS location, TomTom route information
+                  and the DineSync arrival prediction model.
                 </p>
               </div>
             )}
 
             <p className="text-muted-foreground text-center text-xs">
-              Location is requested only when you press the arrival
-              prediction button.
+              Your location is accessed only while live tracking is active. You
+              can stop tracking at any time.
             </p>
           </div>
         </section>
@@ -374,9 +507,7 @@ export function CustomerReservationPage({
         <div className="mb-7">
           <p className="text-primary text-sm font-semibold">DineSync</p>
 
-          <h1 className="mt-2 text-2xl font-bold">
-            Reserve your table
-          </h1>
+          <h1 className="mt-2 text-2xl font-bold">Reserve your table</h1>
 
           <p className="text-muted-foreground mt-1 text-sm">
             Make your reservation at {restaurantName}.
@@ -416,9 +547,7 @@ export function CustomerReservationPage({
               disabled={!phoneValid || sendOtp.isPending}
               onClick={requestCode}
             >
-              {sendOtp.isPending
-                ? "Sending code..."
-                : "Send verification code"}
+              {sendOtp.isPending ? "Sending code..." : "Send verification code"}
             </Button>
           ) : (
             <div className="space-y-3 rounded-xl border p-4">
@@ -470,10 +599,7 @@ export function CustomerReservationPage({
             </div>
 
             <div className="space-y-2">
-              <label
-                htmlFor="reservation-date"
-                className="text-sm font-medium"
-              >
+              <label htmlFor="reservation-date" className="text-sm font-medium">
                 Date
               </label>
 
@@ -488,10 +614,7 @@ export function CustomerReservationPage({
           </div>
 
           <div className="space-y-2">
-            <label
-              htmlFor="reservation-time"
-              className="text-sm font-medium"
-            >
+            <label htmlFor="reservation-time" className="text-sm font-medium">
               Reservation time
             </label>
 
@@ -504,10 +627,7 @@ export function CustomerReservationPage({
           </div>
 
           <div className="space-y-2">
-            <label
-              htmlFor="reservation-note"
-              className="text-sm font-medium"
-            >
+            <label htmlFor="reservation-note" className="text-sm font-medium">
               Special requests (optional)
             </label>
 
@@ -532,8 +652,8 @@ export function CustomerReservationPage({
           </Button>
 
           <p className="text-muted-foreground text-center text-xs">
-            Your table is allocated automatically after your reservation
-            is confirmed.
+            Your table is allocated automatically after your reservation is
+            confirmed.
           </p>
         </div>
       </section>
