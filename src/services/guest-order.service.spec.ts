@@ -1,3 +1,4 @@
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Restaurant } from "@/generated/prisma/client";
@@ -6,15 +7,23 @@ import type { OrderDTO } from "@/types/order";
 vi.mock("@/repositories/restaurant.repository", () => ({
   findRestaurantByUsername: vi.fn(),
 }));
+
 vi.mock("@/repositories/order.repository", () => ({
   findOrdersForGuest: vi.fn(),
 }));
+
 vi.mock("@/services/table.service", () => ({
   resolveTableForOrder: vi.fn(),
 }));
+
 vi.mock("@/services/menu-item.service", () => ({
   getMenu: vi.fn(),
 }));
+
+vi.mock("@/services/kitchen.service", () => ({
+  listKitchenTickets: vi.fn(),
+}));
+
 vi.mock("@/services/order.service", () => ({
   listOrders: vi.fn(),
   createOrder: vi.fn(),
@@ -26,6 +35,7 @@ import type { OrderWithRelations } from "@/repositories/order.repository";
 import { findOrdersForGuest } from "@/repositories/order.repository";
 import { findRestaurantByUsername } from "@/repositories/restaurant.repository";
 import { getMenu } from "@/services/menu-item.service";
+import { listKitchenTickets } from "@/services/kitchen.service";
 import {
   addItems,
   createOrder,
@@ -43,7 +53,7 @@ import {
   resolveGuestOrderTarget,
 } from "./guest-order.service";
 
-const makeRestaurant = (overrides: Partial<Restaurant> = {}): Restaurant =>
+const makeRestaurant = (overrides: Partial<Restaurant> = {}) =>
   ({
     id: "res_1",
     username: "elitale",
@@ -53,11 +63,17 @@ const makeRestaurant = (overrides: Partial<Restaurant> = {}): Restaurant =>
     ...overrides,
   }) as Restaurant;
 
-const ITEMS = [{ menuItemId: "i1", quantity: 2, isComp: false, modifierIds: [] }];
+const ITEMS = [
+  { menuItemId: "i1", quantity: 2, isComp: false, modifierIds: [] },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveTableForOrder).mockResolvedValue({ id: "t1", label: "T1" });
+  vi.mocked(resolveTableForOrder).mockResolvedValue({
+    id: "t1",
+    label: "T1",
+  });
+  vi.mocked(listKitchenTickets).mockResolvedValue([]);
 });
 
 describe("resolveGuestOrderTarget", () => {
@@ -76,9 +92,9 @@ describe("resolveGuestOrderTarget", () => {
   it("throws when the restaurant is missing", async () => {
     vi.mocked(findRestaurantByUsername).mockResolvedValue(null);
 
-    await expect(resolveGuestOrderTarget("nope", "t1")).rejects.toThrow(
-      GUEST_ORDER_RESTAURANT_NOT_FOUND,
-    );
+    await expect(
+      resolveGuestOrderTarget("nope", "t1"),
+    ).rejects.toThrow(GUEST_ORDER_RESTAURANT_NOT_FOUND);
   });
 
   it("throws when self-order is disabled", async () => {
@@ -86,23 +102,29 @@ describe("resolveGuestOrderTarget", () => {
       makeRestaurant({ selfOrderEnabled: false }),
     );
 
-    await expect(resolveGuestOrderTarget("elitale", "t1")).rejects.toThrow(
-      GUEST_ORDER_DISABLED,
-    );
+    await expect(
+      resolveGuestOrderTarget("elitale", "t1"),
+    ).rejects.toThrow(GUEST_ORDER_DISABLED);
   });
 
   it("throws when the table does not belong to the restaurant", async () => {
     vi.mocked(findRestaurantByUsername).mockResolvedValue(makeRestaurant());
-    vi.mocked(resolveTableForOrder).mockRejectedValue(new Error("TABLE_FORBIDDEN"));
-
-    await expect(resolveGuestOrderTarget("elitale", "tX")).rejects.toThrow(
-      GUEST_ORDER_TABLE_INVALID,
+    vi.mocked(resolveTableForOrder).mockRejectedValue(
+      new Error("TABLE_FORBIDDEN"),
     );
+
+    await expect(
+      resolveGuestOrderTarget("elitale", "tX"),
+    ).rejects.toThrow(GUEST_ORDER_TABLE_INVALID);
   });
 });
 
 describe("placeGuestOrder", () => {
-  const actor = { restaurantId: "res_1", tableId: "t1", phone: "+919876543210" };
+  const actor = {
+    restaurantId: "res_1",
+    tableId: "t1",
+    phone: "+919876543210",
+  };
 
   it("creates a new dine-in order tagged SELF_ORDER when the table has none", async () => {
     vi.mocked(listOrders).mockResolvedValue([]);
@@ -123,6 +145,7 @@ describe("placeGuestOrder", () => {
         customerPhone: "+919876543210",
       }),
     );
+
     expect(addItems).not.toHaveBeenCalled();
   });
 
@@ -143,10 +166,12 @@ describe("placeGuestOrder", () => {
       expect.objectContaining({ source: "SELF_ORDER" }),
       expect.objectContaining({ orderId: "o9" }),
     );
+
     expect(fireOrder).toHaveBeenCalledWith(
       expect.objectContaining({ source: "SELF_ORDER" }),
       "o9",
     );
+
     expect(createOrder).not.toHaveBeenCalled();
   });
 });
@@ -161,6 +186,7 @@ describe("loadGuestOrderPage", () => {
     const result = await loadGuestOrderPage("elitale", "t1");
 
     expect(result.status).toBe("ok");
+
     if (result.status === "ok") {
       expect(result.data.tableLabel).toBe("T1");
       expect(result.data.menu).toBe(menu);
@@ -179,7 +205,9 @@ describe("loadGuestOrderPage", () => {
       makeRestaurant({ selfOrderEnabled: false }),
     );
 
-    expect((await loadGuestOrderPage("elitale", "t1")).status).toBe("disabled");
+    expect((await loadGuestOrderPage("elitale", "t1")).status).toBe(
+      "disabled",
+    );
   });
 
   it("returns invalid_table when the table query param is missing", async () => {
@@ -188,12 +216,15 @@ describe("loadGuestOrderPage", () => {
     expect((await loadGuestOrderPage("elitale", undefined)).status).toBe(
       "invalid_table",
     );
+
     expect(resolveTableForOrder).not.toHaveBeenCalled();
   });
 
   it("returns invalid_table when the table does not belong to the restaurant", async () => {
     vi.mocked(findRestaurantByUsername).mockResolvedValue(makeRestaurant());
-    vi.mocked(resolveTableForOrder).mockRejectedValue(new Error("TABLE_NOT_FOUND"));
+    vi.mocked(resolveTableForOrder).mockRejectedValue(
+      new Error("TABLE_NOT_FOUND"),
+    );
 
     expect((await loadGuestOrderPage("elitale", "tX")).status).toBe(
       "invalid_table",
@@ -202,7 +233,7 @@ describe("loadGuestOrderPage", () => {
 });
 
 describe("getGuestOrders", () => {
-  it("maps orders to PII-free summaries with live kitchen status", async () => {
+  it("maps orders to PII-free summaries with live kitchen status and ML ETA", async () => {
     vi.mocked(findOrdersForGuest).mockResolvedValue([
       {
         id: "o1",
@@ -229,7 +260,19 @@ describe("getGuestOrders", () => {
       } as unknown as OrderWithRelations,
     ]);
 
-    const [summary] = await getGuestOrders("res_1", "+919876543210", "t1");
+    vi.mocked(listKitchenTickets).mockResolvedValue([
+      {
+        orderId: "o1",
+        orderNumber: 3,
+        estimatedPrepMinutes: 12,
+      } as never,
+    ]);
+
+    const [summary] = await getGuestOrders(
+      "res_1",
+      "+919876543210",
+      "t1",
+    );
 
     expect(summary).toMatchObject({
       id: "o1",
@@ -237,17 +280,25 @@ describe("getGuestOrders", () => {
       tableLabel: "T1",
       status: "OPEN",
       kitchenStatus: "WAITING",
+      estimatedPrepMinutes: 12,
       itemCount: 2,
       total: 100,
     });
-    // Void lines are excluded; no PII fields are exposed.
+
     expect(summary.lines).toEqual([
-      { name: "Masala Tea", variantName: null, quantity: 2, state: "FIRED" },
+      {
+        name: "Masala Tea",
+        variantName: null,
+        quantity: 2,
+        state: "FIRED",
+      },
     ]);
+
     expect(summary).not.toHaveProperty("customerPhone");
+    expect(listKitchenTickets).toHaveBeenCalledWith("res_1");
   });
 
-  it("uses the settled grand total for completed orders", async () => {
+  it("uses the settled grand total for completed orders and hides ETA", async () => {
     vi.mocked(findOrdersForGuest).mockResolvedValue([
       {
         id: "o2",
@@ -273,10 +324,73 @@ describe("getGuestOrders", () => {
       } as unknown as OrderWithRelations,
     ]);
 
-    const [summary] = await getGuestOrders("res_1", "+919876543210", "t1");
+    vi.mocked(listKitchenTickets).mockResolvedValue([
+      {
+        orderId: "o2",
+        orderNumber: 4,
+        estimatedPrepMinutes: 15,
+      } as never,
+    ]);
+
+    const [summary] = await getGuestOrders(
+      "res_1",
+      "+919876543210",
+      "t1",
+    );
 
     expect(summary.status).toBe("COMPLETED");
     expect(summary.kitchenStatus).toBeNull();
+    expect(summary.estimatedPrepMinutes).toBeNull();
     expect(summary.total).toBe(210);
+  });
+
+  it("returns no ETA when the order has no active kitchen ticket", async () => {
+    vi.mocked(findOrdersForGuest).mockResolvedValue([
+      {
+        id: "o3",
+        orderNumber: 5,
+        createdAt: new Date("2026-01-01T12:00:00Z"),
+        orderType: "DINE_IN",
+        tableLabel: "T1",
+        status: "OPEN",
+        grandTotal: 0,
+        items: [
+          {
+            state: "FIRED",
+            quantity: 1,
+            unitPrice: 80,
+            taxRate: 0,
+            taxInclusive: false,
+            isComp: false,
+            name: "Coffee",
+            variantName: null,
+            modifiers: [],
+          },
+        ],
+      } as unknown as OrderWithRelations,
+    ]);
+
+    vi.mocked(listKitchenTickets).mockResolvedValue([]);
+
+    const [summary] = await getGuestOrders(
+      "res_1",
+      "+919876543210",
+      "t1",
+    );
+
+    expect(summary.estimatedPrepMinutes).toBeNull();
+  });
+
+  it("does not load kitchen tickets when the guest has no orders", async () => {
+    vi.mocked(findOrdersForGuest).mockResolvedValue([]);
+
+    const summaries = await getGuestOrders(
+      "res_1",
+      "+919876543210",
+      "t1",
+    );
+
+    expect(summaries).toEqual([]);
+    expect(listKitchenTickets).not.toHaveBeenCalled();
   });
 });

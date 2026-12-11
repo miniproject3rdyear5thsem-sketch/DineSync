@@ -1,3 +1,4 @@
+
 import type { GuestPlaceOrderInput } from "@/lib/validators/guest-order";
 import { deriveKitchenStatus } from "@/lib/kitchen";
 import {
@@ -7,6 +8,7 @@ import {
 import { findRestaurantByUsername } from "@/repositories/restaurant.repository";
 import { computeBill } from "@/services/billing";
 import { getMenu } from "@/services/menu-item.service";
+import { listKitchenTickets } from "@/services/kitchen.service";
 import {
   addItems,
   createOrder,
@@ -155,8 +157,12 @@ const GUEST_ORDER_LIMIT = 15;
 
 const num = (v: unknown): number => Number(v);
 
-const toGuestSummary = (o: OrderWithRelations): GuestOrderSummaryDTO => {
+const toGuestSummary = (
+  o: OrderWithRelations,
+  estimatedPrepMinutes: number | null,
+): GuestOrderSummaryDTO => {
   const active = o.items.filter((i) => i.state !== "VOID");
+  const kitchenStatus = deriveKitchenStatus(active.map((i) => i.state));
   const total =
     o.status === "COMPLETED"
       ? num(o.grandTotal)
@@ -173,6 +179,7 @@ const toGuestSummary = (o: OrderWithRelations): GuestOrderSummaryDTO => {
             isComp: i.isComp,
           })),
         ).grandTotal;
+
   return {
     id: o.id,
     orderNumber: o.orderNumber,
@@ -180,7 +187,12 @@ const toGuestSummary = (o: OrderWithRelations): GuestOrderSummaryDTO => {
     orderType: o.orderType,
     tableLabel: o.tableLabel,
     status: o.status,
-    kitchenStatus: deriveKitchenStatus(active.map((i) => i.state)),
+    kitchenStatus,
+    estimatedPrepMinutes:
+      o.status === "OPEN" &&
+      (kitchenStatus === "WAITING" || kitchenStatus === "PREPARING")
+        ? estimatedPrepMinutes
+        : null,
     itemCount: active.reduce((s, i) => s + i.quantity, 0),
     total,
     lines: active.map((i) => ({
@@ -194,7 +206,8 @@ const toGuestSummary = (o: OrderWithRelations): GuestOrderSummaryDTO => {
 
 /**
  * A verified guest's own orders (by phone) plus any order on their current
- * table, most recent first — as a PII-free summary with live kitchen status.
+ * table, most recent first — as a PII-free summary with live kitchen status
+ * and the same ML preparation estimate used by the kitchen dashboard.
  */
 export const getGuestOrders = async (
   restaurantId: string,
@@ -207,5 +220,17 @@ export const getGuestOrders = async (
     tableId,
     GUEST_ORDER_LIMIT,
   );
-  return orders.map(toGuestSummary);
+
+  if (orders.length === 0) {
+    return [];
+  }
+
+  const tickets = await listKitchenTickets(restaurantId);
+  const estimateByOrderId = new Map(
+    tickets.map((ticket) => [ticket.orderId, ticket.estimatedPrepMinutes]),
+  );
+
+  return orders.map((order) =>
+    toGuestSummary(order, estimateByOrderId.get(order.id) ?? null),
+  );
 };
