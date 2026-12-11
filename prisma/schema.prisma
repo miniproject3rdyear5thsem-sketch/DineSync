@@ -443,6 +443,8 @@ enum ReservationArrivalState {
 /// A guest booking for a restaurant table. Contact data is limited to name and
 /// verified phone; no continuous customer location is stored here.
 model Reservation {
+  lastDistanceMeters         Float?
+lastLocationAccuracyMeters Float?
   id                         String                  @id @default(cuid())
   restaurantId               String
   tableId                    String?

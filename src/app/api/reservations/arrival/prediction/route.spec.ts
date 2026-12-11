@@ -102,6 +102,10 @@ describe("POST /api/reservations/arrival/prediction", () => {
       ...prediction,
     });
 
+    expect(data).toMatchObject({
+      accuracyMeters: validLocation.accuracyMeters,
+      confidence: "NORMAL",
+    });
     expect(data).toHaveProperty("predictedAt");
 
     expect(predictCustomerArrivalFromLocation).toHaveBeenCalledWith(
@@ -118,6 +122,38 @@ describe("POST /api/reservations/arrival/prediction", () => {
 
     expect(data).not.toHaveProperty("latitude");
     expect(data).not.toHaveProperty("longitude");
+  });
+
+  it("accepts lower-accuracy GPS for prediction without treating it as normal confidence", async () => {
+    const approximateLocation = {
+      ...validLocation,
+      accuracyMeters: 450,
+    };
+
+    const response = await POST(makeReq(approximateLocation));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data).toMatchObject({
+      reservationId: "res_1",
+      accuracyMeters: 450,
+      confidence: "LOW",
+      ...prediction,
+    });
+    expect(predictCustomerArrivalFromLocation).toHaveBeenCalled();
+  });
+
+  it("rejects GPS accuracy above the prediction limit", async () => {
+    const response = await POST(
+      makeReq({
+        ...validLocation,
+        accuracyMeters: 1001,
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe("INVALID_LOCATION");
+    expect(predictCustomerArrivalFromLocation).not.toHaveBeenCalled();
   });
 
   it("rejects invalid GPS coordinates and accuracy", async () => {

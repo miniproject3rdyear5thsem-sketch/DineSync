@@ -1,10 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 export type ReservationStatusValue =
-  | "CONFIRMED"
-  | "CANCELLED"
-  | "COMPLETED"
-  | "NO_SHOW";
+  "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
 
 export interface ReservationCreateData {
   restaurantId: string;
@@ -32,11 +29,11 @@ export const createReservationWithAllocation = async (
   prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`
-  WITH lock_result AS MATERIALIZED (
-    SELECT pg_advisory_xact_lock(hashtext(${data.restaurantId}))
-  )
-  SELECT 1::int AS acquired FROM lock_result
-`;
+        WITH lock_result AS MATERIALIZED (
+          SELECT pg_advisory_xact_lock(hashtext(${data.restaurantId}))
+        )
+        SELECT 1::int AS acquired FROM lock_result
+      `;
 
       const candidates = await tx.diningTable.findMany({
         where: {
@@ -68,10 +65,13 @@ export const createReservationWithAllocation = async (
         },
         select: { tableId: true },
       });
+
       const busyIds = new Set(
         busy.map((r) => r.tableId).filter((id): id is string => id !== null),
       );
+
       const table = candidates.find((candidate) => !busyIds.has(candidate.id));
+
       if (!table) {
         throw new Error("RESERVATION_NO_TABLE_AVAILABLE");
       }
@@ -89,6 +89,7 @@ export const createReservationWithAllocation = async (
           note: data.note,
         },
       });
+
       return {
         id: created.id,
         tableId: created.tableId,
@@ -139,10 +140,11 @@ export const updateReservationStatus = async (
       ...(status === "CANCELLED" ? { cancelledAt: new Date() } : {}),
     },
   });
-  if (result.count === 0)
-    throw new Error("RESERVATION_NOT_FOUND_OR_NOT_ACTIVE");
-};
 
+  if (result.count === 0) {
+    throw new Error("RESERVATION_NOT_FOUND_OR_NOT_ACTIVE");
+  }
+};
 
 /**
  * Load the minimum reservation and restaurant data required
@@ -168,23 +170,19 @@ export const findReservationForArrival = (id: string) =>
     },
   });
 
-
-
 export interface ReservationArrivalSnapshot {
   id: string;
   status: ReservationStatusValue;
-  arrivalState:
-    | "NOT_ARRIVED"
-    | "APPROACHING"
-    | "NEAR_RESTAURANT"
-    | "ARRIVED";
+  arrivalState: "NOT_ARRIVED" | "APPROACHING" | "NEAR_RESTAURANT" | "ARRIVED";
   consecutiveArrivalReadings: number;
   lastLocationTimestamp: Date | null;
+  lastDistanceMeters: number | null;
+  lastLocationAccuracyMeters: number | null;
   arrivedAt: Date | null;
 }
 
 /**
- * Read the latest persisted arrival state.
+ * Read the latest persisted arrival state and GPS distance information.
  */
 export const findReservationArrivalState = async (
   id: string,
@@ -197,6 +195,8 @@ export const findReservationArrivalState = async (
       arrivalState: true,
       consecutiveArrivalReadings: true,
       lastLocationTimestamp: true,
+      lastDistanceMeters: true,
+      lastLocationAccuracyMeters: true,
       arrivedAt: true,
     },
   });
@@ -211,6 +211,8 @@ interface UpdateReservationArrivalStateInput {
   locationTimestamp: Date;
   receivedAt: Date;
   arrivalConfirmed: boolean;
+  distanceMeters: number | null;
+  accuracyMeters: number | null;
 }
 
 /**
@@ -227,20 +229,17 @@ export const updateReservationArrivalState = async (
       id: input.id,
       status: "CONFIRMED",
       arrivalState: input.expectedState,
-      consecutiveArrivalReadings:
-        input.expectedConsecutiveReadings,
-      lastLocationTimestamp:
-        input.expectedLocationTimestamp,
+      consecutiveArrivalReadings: input.expectedConsecutiveReadings,
+      lastLocationTimestamp: input.expectedLocationTimestamp,
     },
     data: {
       arrivalState: input.arrivalState,
-      consecutiveArrivalReadings:
-        input.consecutiveArrivalReadings,
+      consecutiveArrivalReadings: input.consecutiveArrivalReadings,
       lastLocationTimestamp: input.locationTimestamp,
       lastLocationReceivedAt: input.receivedAt,
-      ...(input.arrivalConfirmed
-        ? { arrivedAt: input.receivedAt }
-        : {}),
+      lastDistanceMeters: input.distanceMeters,
+      lastLocationAccuracyMeters: input.accuracyMeters,
+      ...(input.arrivalConfirmed ? { arrivedAt: input.receivedAt } : {}),
     },
   });
 

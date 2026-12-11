@@ -79,8 +79,11 @@ export const POST = async (request: Request): Promise<Response> => {
     const receivedAt = new Date();
 
     const parsed = createLocationUpdateSchema({
-      now: receivedAt.getTime(),
-    }).safeParse(body);
+  now: receivedAt.getTime(),
+  policy: {
+    maxAccuracyMeters: 1000,
+  },
+}).safeParse(body);
 
     if (!parsed.success) {
       const fieldErrors: Record<string, string[]> = {};
@@ -136,9 +139,13 @@ export const POST = async (request: Request): Promise<Response> => {
       );
     }
 
+    const accuracyMeters = parsed.data.accuracyMeters;
+
     return apiOk({
       reservationId: authorized.reservationId,
       ...prediction,
+      accuracyMeters,
+      confidence: accuracyMeters <= 100 ? "NORMAL" : "LOW",
       predictedAt: receivedAt.toISOString(),
     });
   } catch (error) {

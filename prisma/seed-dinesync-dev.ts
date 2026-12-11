@@ -10,15 +10,15 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is not set.");
 }
 
-// Safety: this development seed is restricted to the local restro database.
+// Safety: this development seed is restricted to the local dinesync database.
 const databaseUrl = new URL(connectionString);
 
 if (
   !["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname) ||
-  databaseUrl.pathname.replace("/", "") !== "restro"
+  databaseUrl.pathname.replace("/", "") !== "dinesync"
 ) {
   throw new Error(
-    "Safety check failed: expected the local PostgreSQL database named restro.",
+    "Safety check failed: expected the local PostgreSQL database named dinesync.",
   );
 }
 
@@ -34,11 +34,36 @@ const TABLES = [
   { label: "Table 4", seats: 4, section: "Main Hall" },
 ] as const;
 
+
 const MENU_ITEMS = [
-  { name: "Paneer Butter Masala", price: "220.00" },
-  { name: "Veg Biryani", price: "180.00" },
-  { name: "Masala Tea", price: "40.00" },
+  // Existing dishes
+  { name: "Paneer Butter Masala", price: "220.00", dietaryType: "VEG" },
+  { name: "Veg Biryani", price: "180.00", dietaryType: "VEG" },
+  { name: "Masala Tea", price: "40.00", dietaryType: "VEG" },
+
+  // Main Course
+  { name: "Chicken Biryani", price: "240.00", dietaryType: "NON_VEG" },
+  { name: "Masala Dosa", price: "100.00", dietaryType: "VEG" },
+  { name: "Butter Naan", price: "35.00", dietaryType: "VEG" },
+  { name: "Dal Tadka", price: "160.00", dietaryType: "VEG" },
+
+  // Starters
+  { name: "Paneer Tikka", price: "180.00", dietaryType: "VEG" },
+  { name: "Veg Spring Rolls", price: "130.00", dietaryType: "VEG" },
+  { name: "Gobi Manchurian", price: "150.00", dietaryType: "VEG" },
+  { name: "French Fries", price: "90.00", dietaryType: "VEG" },
+
+  // Beverages
+  { name: "Cold Coffee", price: "100.00", dietaryType: "VEG" },
+  { name: "Lime Soda", price: "60.00", dietaryType: "VEG" },
+  { name: "Mango Milkshake", price: "120.00", dietaryType: "VEG" },
+  { name: "Fresh Orange Juice", price: "90.00", dietaryType: "VEG" },
+
+  // Desserts
+  { name: "Gulab Jamun", price: "70.00", dietaryType: "VEG" },
+  { name: "Brownie with Ice Cream", price: "140.00", dietaryType: "EGG" },
 ] as const;
+
 
 async function getUniqueUsername(): Promise<string> {
   for (let attempt = 0; attempt < 30; attempt++) {
@@ -222,6 +247,7 @@ async function main() {
           existing.deletedAt ||
           !existing.isActive ||
           existing.categoryId !== category.id ||
+          existing.dietaryType !== itemData.dietaryType ||
           Number(existing.price) !== Number(itemData.price)
         ) {
           throw new Error(
@@ -237,7 +263,7 @@ async function main() {
             categoryId: category.id,
             name: itemData.name,
             itemType: "SERVED",
-            dietaryType: "VEG",
+            dietaryType: itemData.dietaryType,
             price: itemData.price,
             sortOrder: MENU_ITEMS.indexOf(itemData),
             isActive: true,

@@ -84,7 +84,9 @@ describe("POST /api/reservations/arrival", () => {
   });
 
   it("rejects invalid GPS coordinates and accuracy", async () => {
-    const response = await POST(makeReq({ ...validLocation, latitude: 91, accuracyMeters: 0 }));
+    const response = await POST(
+      makeReq({ ...validLocation, latitude: 91, accuracyMeters: 0 }),
+    );
     expect(response.status).toBe(400);
     expect((await response.json()).code).toBe("INVALID_LOCATION");
     expect(persistArrivalReading).not.toHaveBeenCalled();
@@ -92,7 +94,9 @@ describe("POST /api/reservations/arrival", () => {
 
   it("rejects a missing reservation session", async () => {
     vi.mocked(getReservationSession).mockResolvedValue(null);
-    vi.mocked(authorizeReservationArrival).mockRejectedValue(new Error(ARRIVAL_SESSION_REQUIRED));
+    vi.mocked(authorizeReservationArrival).mockRejectedValue(
+      new Error(ARRIVAL_SESSION_REQUIRED),
+    );
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(401);
     expect((await response.json()).code).toBe("ARRIVAL_SESSION_REQUIRED");
@@ -100,24 +104,32 @@ describe("POST /api/reservations/arrival", () => {
   });
 
   it("rejects a reservation/session ownership mismatch", async () => {
-    vi.mocked(authorizeReservationArrival).mockRejectedValue(new Error(ARRIVAL_RESERVATION_MISMATCH));
+    vi.mocked(authorizeReservationArrival).mockRejectedValue(
+      new Error(ARRIVAL_RESERVATION_MISMATCH),
+    );
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(403);
     expect((await response.json()).code).toBe("RESERVATION_SESSION_MISMATCH");
   });
 
   it("rejects cancelled or otherwise inactive reservations", async () => {
-    vi.mocked(authorizeReservationArrival).mockRejectedValue(new Error(ARRIVAL_RESERVATION_NOT_ACTIVE));
+    vi.mocked(authorizeReservationArrival).mockRejectedValue(
+      new Error(ARRIVAL_RESERVATION_NOT_ACTIVE),
+    );
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(409);
     expect((await response.json()).code).toBe("RESERVATION_NOT_ACTIVE");
   });
 
   it("rejects readings outside the reservation monitoring window", async () => {
-    vi.mocked(authorizeReservationArrival).mockRejectedValue(new Error(ARRIVAL_MONITORING_WINDOW_CLOSED));
+    vi.mocked(authorizeReservationArrival).mockRejectedValue(
+      new Error(ARRIVAL_MONITORING_WINDOW_CLOSED),
+    );
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(403);
-    expect((await response.json()).code).toBe("ARRIVAL_MONITORING_WINDOW_CLOSED");
+    expect((await response.json()).code).toBe(
+      "ARRIVAL_MONITORING_WINDOW_CLOSED",
+    );
   });
 
   it("rejects stale GPS timestamps", async () => {
@@ -132,7 +144,9 @@ describe("POST /api/reservations/arrival", () => {
   });
 
   it("rejects a reading older than the last persisted reading", async () => {
-    vi.mocked(persistArrivalReading).mockRejectedValue(new Error(ARRIVAL_LOCATION_OUT_OF_ORDER));
+    vi.mocked(persistArrivalReading).mockRejectedValue(
+      new Error(ARRIVAL_LOCATION_OUT_OF_ORDER),
+    );
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(409);
     expect((await response.json()).code).toBe("STALE_LOCATION_READING");
@@ -155,6 +169,8 @@ describe("POST /api/reservations/arrival", () => {
       new Date(validLocation.timestamp),
       "ARRIVAL_CANDIDATE",
       expect.any(Date),
+      expect.any(Number),
+      validLocation.accuracyMeters,
     );
   });
 
@@ -165,7 +181,9 @@ describe("POST /api/reservations/arrival", () => {
     });
     const response = await POST(makeReq(validLocation));
     expect(response.status).toBe(503);
-    expect((await response.json()).code).toBe("RESTAURANT_LOCATION_UNAVAILABLE");
+    expect((await response.json()).code).toBe(
+      "RESTAURANT_LOCATION_UNAVAILABLE",
+    );
     expect(persistArrivalReading).not.toHaveBeenCalled();
   });
 });

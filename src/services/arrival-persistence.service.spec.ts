@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -29,6 +28,8 @@ const reservation = {
   arrivalState: "NOT_ARRIVED" as const,
   consecutiveArrivalReadings: 0,
   lastLocationTimestamp: null,
+  lastDistanceMeters: null,
+  lastLocationAccuracyMeters: null,
   arrivedAt: null,
 };
 
@@ -44,11 +45,7 @@ describe("persistArrivalReading", () => {
 
   it("rejects an invalid location timestamp", async () => {
     await expect(
-      persistArrivalReading(
-        "reservation-1",
-        new Date("invalid"),
-        "OUTSIDE",
-      ),
+      persistArrivalReading("reservation-1", new Date("invalid"), "OUTSIDE"),
     ).rejects.toThrow(ARRIVAL_LOCATION_TIMESTAMP_INVALID);
 
     expect(mockedFind).not.toHaveBeenCalled();
@@ -69,11 +66,7 @@ describe("persistArrivalReading", () => {
     mockedFind.mockResolvedValue(null);
 
     await expect(
-      persistArrivalReading(
-        "reservation-1",
-        timestamp(1),
-        "OUTSIDE",
-      ),
+      persistArrivalReading("reservation-1", timestamp(1), "OUTSIDE"),
     ).rejects.toThrow(ARRIVAL_RESERVATION_NOT_FOUND);
   });
 
@@ -84,11 +77,7 @@ describe("persistArrivalReading", () => {
     });
 
     await expect(
-      persistArrivalReading(
-        "reservation-1",
-        timestamp(1),
-        "OUTSIDE",
-      ),
+      persistArrivalReading("reservation-1", timestamp(1), "OUTSIDE"),
     ).rejects.toThrow(ARRIVAL_RESERVATION_NOT_ACTIVE);
   });
 
@@ -99,11 +88,7 @@ describe("persistArrivalReading", () => {
     });
 
     await expect(
-      persistArrivalReading(
-        "reservation-1",
-        timestamp(5),
-        "OUTSIDE",
-      ),
+      persistArrivalReading("reservation-1", timestamp(5), "OUTSIDE"),
     ).rejects.toThrow(ARRIVAL_LOCATION_OUT_OF_ORDER);
 
     expect(mockedUpdate).not.toHaveBeenCalled();
@@ -190,16 +175,12 @@ describe("persistArrivalReading", () => {
   });
 
   it("retries after a concurrent update conflict", async () => {
-    mockedFind
-      .mockResolvedValueOnce(reservation)
-      .mockResolvedValueOnce({
-        ...reservation,
-        arrivalState: "APPROACHING",
-      });
+    mockedFind.mockResolvedValueOnce(reservation).mockResolvedValueOnce({
+      ...reservation,
+      arrivalState: "APPROACHING",
+    });
 
-    mockedUpdate
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    mockedUpdate.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
 
     const result = await persistArrivalReading(
       "reservation-1",
@@ -216,11 +197,7 @@ describe("persistArrivalReading", () => {
     mockedUpdate.mockResolvedValue(false);
 
     await expect(
-      persistArrivalReading(
-        "reservation-1",
-        timestamp(1),
-        "APPROACHING",
-      ),
+      persistArrivalReading("reservation-1", timestamp(1), "APPROACHING"),
     ).rejects.toThrow(ARRIVAL_UPDATE_CONFLICT);
 
     expect(mockedFind).toHaveBeenCalledTimes(5);
